@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0c0e">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>MPV Cast · 视频投屏与媒体库</title>
+<link rel="icon" href="/icon.png" type="image/png">
+<link rel="apple-touch-icon" href="/icon-512.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<svg class="sprite" aria-hidden="true">
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.14v13.72L19 12 8 5.14z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></symbol>
+  <symbol id="i-prev" viewBox="0 0 24 24"><path d="M6 5h2v14H6zM20 5.5v13L10 12l10-6.5z"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM4 5.5v13L14 12 4 5.5z"/></symbol>
+  <symbol id="i-back10" viewBox="0 0 24 24"><path d="M12.5 5A7 7 0 1 1 5.6 12H3.5a9 9 0 1 0 2.9-6.6L4 3v6h6L7.5 6.6A7 7 0 0 1 12.5 5z"/><text x="8.2" y="16.2" font-size="7" fill="currentColor" stroke="none" font-family="sans-serif">10</text></symbol>
+  <symbol id="i-fwd10" viewBox="0 0 24 24"><path d="M11.5 5A7 7 0 1 0 18.4 12h2.1A9 9 0 1 1 17.6 5.4L20 3v6h-6l1.5-2.4A7 7 0 0 0 11.5 5z"/><text x="7.6" y="16.2" font-size="7" fill="currentColor" stroke="none" font-family="sans-serif">10</text></symbol>
+  <symbol id="i-volume" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4zm12.5 3a4.5 4.5 0 0 0-2.5-4.03v8.06A4.5 4.5 0 0 0 16.5 12zm-2.5-9v2.06a7 7 0 0 1 0 13.88V21a9 9 0 0 0 0-18z"/></symbol>
+  <symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4zm15.6 3 2.1-2.1-1.4-1.4-2.1 2.1-2.1-2.1-1.4 1.4 2.1 2.1-2.1 2.1 1.4 1.4 2.1-2.1 2.1 2.1 1.4-1.4-2.1-2.1z"/></symbol>
+  <symbol id="i-fullscreen" viewBox="0 0 24 24"><path d="M4 4h6v2H6v4H4V4zm10 0h6v6h-2V6h-4V4zM4 14h2v4h4v2H4v-6zm14 0h2v6h-6v-2h4v-4z"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="m6.4 5 5.6 5.6L17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4 6.4 5z"/></symbol>
+  <symbol id="i-cast" viewBox="0 0 24 24"><path d="M2 17v3h3a3 3 0 0 0-3-3zm0-4v2a5 5 0 0 1 5 5h2a7 7 0 0 0-7-7zm0-4v2a9 9 0 0 1 9 9h2A11 11 0 0 0 2 9zm19-5H3a1 1 0 0 0-1 1v3h2V6h16v12h-7v2h8a1 1 0 0 0 1-1V5a1 1 0 0 0-1-1z"/></symbol>
+  <symbol id="i-monitor" viewBox="0 0 24 24"><path d="M3 4h18v12H3V4zm2 2v8h14V6H5zm4 12h6v2h4v2H5v-2h4v-2z"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><path d="M7 2h10a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1zm1 2v14h8V4H8zm3 15.2a1.1 1.1 0 1 0 0 2.2 1.1 1.1 0 0 0 0-2.2z"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M12 5a7 7 0 1 1-6.6 9.3H3.3A9 9 0 1 0 5.6 5.6L3 3v6h6L6.5 6.5A7 7 0 0 1 12 5z"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><path d="M10.5 3a7.5 7.5 0 1 1-4.7 13.3L2 20.1 3.9 22l3.8-3.8A7.5 7.5 0 0 1 10.5 3zm0 2a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11z"/></symbol>
+  <symbol id="i-film" viewBox="0 0 24 24"><path d="M3 4h18v16H3V4zm2 2v2h2V6H5zm4 0v2h10V6H9zM5 10v2h2v-2H5zm4 0v2h10v-2H9zM5 14v2h2v-2H5zm4 0v2h10v-2H9zM5 18h2v-1H5v1zm4 0h10v-2H9v2z"/></symbol>
+  <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m12 15.4-7-7L6.4 7 12 12.6 17.6 7 19 8.4l-7 7z"/></symbol>
+  <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m8.6 5 7 7-7 7L7.2 17.6 12.8 12 7.2 6.4 8.6 5z"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M9.2 16.4 4.9 12l-1.5 1.5 5.8 5.8L20.6 7.9 19.1 6.4 9.2 16.4z"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M10.6 13.4a3 3 0 0 0 4.2 0l3-3a3 3 0 0 0-4.2-4.2l-1.6 1.6 1.4 1.4L15 7.8a1 1 0 0 1 1.4 1.4l-3 3a1 1 0 0 1-1.4 0l-1.4 1.2zm2.8-2.8a3 3 0 0 0-4.2 0l-3 3a3 3 0 0 0 4.2 4.2l1.6-1.6-1.4-1.4-1.6 1.6a1 1 0 0 1-1.4-1.4l3-3a1 1 0 0 1 1.4 0l1.4-1.4z"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v10.2l3.6-3.6L17 11l-5 5-5-5 1.4-1.4L12 13.2V3h0zM4 19h16v2H4z"/></symbol>
+  <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M12 18.5A1.7 1.7 0 1 1 12 22a1.7 1.7 0 0 1 0-3.5zM12 13c1.9 0 3.6.8 4.8 2l-1.5 1.5A4.7 4.7 0 0 0 12 15c-1.3 0-2.4.5-3.3 1.4L7.2 15A6.7 6.7 0 0 1 12 13zm0-5c3.2 0 6.1 1.3 8.2 3.4l-1.5 1.5A9.5 9.5 0 0 0 12 10a9.5 9.5 0 0 0-6.7 2.8l-1.5-1.5A11.5 11.5 0 0 1 12 8z"/></symbol>
+</svg>
+
+<div class="app">
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo" aria-hidden="true"><svg><use href="#i-play"/></svg></div>
+      <div class="brand-text">
+        <h1>MPV CAST</h1>
+        <p id="deviceName">正在连接…</p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <span class="conn" id="wsDot" title="实时状态连接"><span class="conn-dot"></span><span class="conn-label" id="wsLabel">连接中</span></span>
+      <button class="btn ghost small" id="scanBtn" title="重新扫描视频库">
+        <svg class="icon"><use href="#i-refresh"/></svg><span>刷新媒体库</span>
+      </button>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="hero-glow" aria-hidden="true"></div>
+      <div class="hero-copy">
+        <p class="eyebrow"><span class="pulse"></span> DLNA 投屏 · 本地视频库</p>
+        <h2>手机里的视频，<br>投到这台电脑上播放。</h2>
+        <p class="muted hero-desc">在手机视频 App 里点击「投屏」，选择 <b id="rendererName">正在获取…</b>；也可以直接在下面的视频库里挑选，手机上浏览、电脑上播放。</p>
+        <div class="hero-actions">
+          <button class="btn primary" id="castHelpBtn"><svg class="icon"><use href="#i-cast"/></svg><span>如何投屏</span></button>
+          <button class="btn ghost" id="copyUrlBtn"><svg class="icon"><use href="#i-link"/></svg><span>复制手机访问地址</span></button>
+        </div>
+        <div class="hero-mini">
+          <span class="badge" id="miniPlayer">检测中</span>
+          <span class="badge" id="miniLib">扫描中</span>
+          <span class="mini-hint">同一 Wi-Fi 下用手机访问</span>
+        </div>
+      </div>
+      <aside class="hero-card">
+        <div class="hero-row">
+          <span class="hero-label">手机访问</span>
+          <code id="lanUrl">http://…</code>
+        </div>
+        <div class="hero-row">
+          <span class="hero-label">电脑播放器</span>
+          <button class="badge" id="playerBadge">检测中</button>
+        </div>
+        <div class="hero-row">
+          <span class="hero-label">媒体库</span>
+          <span class="badge" id="libBadge">扫描中</span>
+        </div>
+        <div class="hero-row small">
+          <span class="hero-label">DLNA 媒体库</span>
+          <span class="hero-value" id="serverName">—</span>
+        </div>
+        <div class="hero-hint" id="libHint">手机浏览器打开上面的地址即可浏览视频；或在电视/手机的 DLNA 媒体库中找到它。</div>
+        <div class="hero-qr">
+          <img id="qrImg" alt="手机扫码访问" width="84" height="84">
+          <div><b>手机扫码打开</b><span>手机与电脑在同一 Wi-Fi 下</span></div>
+        </div>
+      </aside>
+    </section>
+
+    <section class="library">
+      <div class="section-head">
+        <div class="section-title">
+          <h3>视频库 <span class="count" id="countBadge">0</span></h3>
+          <p class="muted" id="scanHint"></p>
+        </div>
+        <div class="toolbar">
+          <label class="search">
+            <svg class="icon"><use href="#i-search"/></svg>
+            <input id="searchInput" type="search" placeholder="搜索标题、文件或文件夹" autocomplete="off">
+          </label>
+          <select id="folderSelect" aria-label="按文件夹筛选"><option value="">全部文件夹</option></select>
+          <select id="sortSelect" aria-label="排序">
+            <option value="name">按名称</option>
+            <option value="recent">最近添加</option>
+            <option value="duration">按时长</option>
+            <option value="size">按大小</option>
+          </select>
+        </div>
+      </div>
+
+      <div id="grid" class="grid"></div>
+      <div id="loading" class="loading">
+        <div class="spinner"></div><span>正在读取视频库…</span>
+      </div>
+      <div id="empty" class="empty hidden">
+        <div class="empty-icon"><svg><use href="#i-film"/></svg></div>
+        <h4>视频库还是空的</h4>
+        <p id="emptyText">把视频放进 ~/Videos 后点击「刷新媒体库」。也可以在配置文件中添加更多目录。</p>
+        <button class="btn primary" id="emptyScanBtn"><svg class="icon"><use href="#i-refresh"/></svg><span>重新扫描</span></button>
+      </div>
+      <div class="load-more-wrap"><button class="btn ghost hidden" id="loadMoreBtn">加载更多</button></div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>MPV Cast <span id="versionText"></span> · 基于 mpv 与 DLNA</span>
+    <span id="configPath" class="footer-path">局域网内使用 · 数据留在本机</span>
+  </footer>
+</div>
+
+<!-- 播放控制条 -->
+<div id="nowBar" class="nowbar hidden">
+  <button class="now-open" id="nowOpen" title="展开播放控制">
+    <span class="now-art" id="nowArt"><svg><use href="#i-film"/></svg></span>
+    <span class="now-text"><b id="nowTitle">未在播放</b><span id="nowSub">—</span></span>
+  </button>
+  <button class="icon-btn" id="barToggle" title="播放/暂停"><svg><use href="#i-play"/></svg></button>
+  <div class="now-progress" id="nowProgress" title="点击跳转">
+    <div class="now-fill" id="nowFill"></div>
+    <div class="now-knob" id="nowKnob"></div>
+  </div>
+  <span class="now-time" id="nowTime">0:00</span>
+  <button class="icon-btn bar-expand" id="barExpand" title="展开"><svg><use href="#i-chevron-down"/></svg></button>
+</div>
+
+<!-- 详情 -->
+<div id="detail" class="modal hidden">
+  <div class="sheet detail-sheet" role="dialog" aria-modal="true" aria-labelledby="detailTitle">
+    <button class="sheet-close" data-close="detail" aria-label="关闭"><svg><use href="#i-close"/></svg></button>
+    <div class="detail-poster" id="detailPoster">
+      <img id="detailImg" alt="">
+      <div class="detail-placeholder"><svg><use href="#i-film"/></svg></div>
+      <span class="duration-badge" id="detailDuration">--:--</span>
+    </div>
+    <div class="detail-body">
+      <p class="eyebrow" id="detailFolder">—</p>
+      <h2 id="detailTitle">—</h2>
+      <div class="chips" id="detailChips"></div>
+      <p class="detail-file" id="detailFile"></p>
+      <div class="detail-actions">
+        <button class="btn primary big" id="detailCast"><svg class="icon"><use href="#i-monitor"/></svg><span>在电脑上播放</span></button>
+        <button class="btn big" id="detailBrowser"><svg class="icon"><use href="#i-phone"/></svg><span>在手机/浏览器播放</span></button>
+        <button class="btn ghost" id="detailCopy"><svg class="icon"><use href="#i-link"/></svg><span>复制链接</span></button>
+        <a class="btn ghost" id="detailDownload" download><svg class="icon"><use href="#i-download"/></svg><span>下载</span></a>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 浏览器内播放 -->
+<div id="localPlayer" class="modal hidden">
+  <div class="video-shell" role="dialog" aria-modal="true">
+    <div class="video-head">
+      <div><p class="eyebrow">浏览器播放</p><h3 id="videoTitle">—</h3></div>
+      <button class="sheet-close static" data-close="localPlayer" aria-label="关闭"><svg><use href="#i-close"/></svg></button>
+    </div>
+    <div class="video-stage">
+      <video id="videoEl" controls playsinline preload="metadata"></video>
+      <div class="video-tip hidden" id="videoTip">
+        <p>这个格式可能无法在手机浏览器中直接播放。</p>
+        <button class="btn primary" id="videoCastBtn"><svg class="icon"><use href="#i-monitor"/></svg><span>改为在电脑上播放</span></button>
+      </div>
+    </div>
+    <p class="video-note">提示：iPhone 对 MKV/HEVC 支持有限，遇到黑屏或无法播放时，改用「在电脑上播放」。</p>
+  </div>
+</div>
+
+<!-- 投屏帮助 -->
+<div id="castHelp" class="modal hidden">
+  <div class="sheet help-sheet" role="dialog" aria-modal="true">
+    <button class="sheet-close" data-close="castHelp" aria-label="关闭"><svg><use href="#i-close"/></svg></button>
+    <p class="eyebrow">DLNA 投屏</p>
+    <h2>手机视频投到电脑</h2>
+    <ol class="steps">
+      <li><strong>确保在同一 Wi-Fi</strong><span>手机和这台电脑连接到同一个局域网。</span></li>
+      <li><strong>打开手机上的投屏</strong><span>在视频 App 播放页点击「TV / 投屏」按钮。</span></li>
+      <li><strong>选择这台电脑</strong><span>选择 <b id="helpRenderer">—</b>，视频会立即在电脑上播放。</span></li>
+      <li><strong>控制进度</strong><span>手机 App 里的进度条、暂停键会同步控制电脑上的 mpv；也可以回到本页面控制。</span></li>
+    </ol>
+    <div class="help-note">
+      <p><b>看不到设备？</b>确认电脑防火墙允许 UDP 1900 与 TCP 端口；部分 App 需要开启「DLNA」或「投屏」权限。</p>
+      <p>也可以在手机的 DLNA 媒体库 App 中打开 <b id="helpServer">—</b>，直接浏览这台电脑上的视频。</p>
+      <p class="muted">手机访问地址：<code id="helpUrl">—</code></p>
+    </div>
+  </div>
+</div>
+
+<div id="toasts" class="toasts" aria-live="polite"></div>
+
+<!-- 远程控制（全屏面板） -->
+<div id="remote" class="remote hidden">
+  <div class="remote-panel">
+    <div class="remote-head">
+      <button class="icon-btn" id="remoteCollapse" title="收起"><svg><use href="#i-chevron-down"/></svg></button>
+      <span class="remote-heading">电脑正在播放</span>
+      <button class="icon-btn" id="remoteStop" title="停止"><svg><use href="#i-stop"/></svg></button>
+    </div>
+    <div class="remote-visual" id="remoteVisual">
+      <img id="remoteThumb" alt="">
+      <div class="remote-placeholder"><svg><use href="#i-film"/></svg></div>
+      <span class="source-pill" id="remoteSource">—</span>
+    </div>
+    <div class="remote-info">
+      <h2 id="remoteTitle">未在播放</h2>
+      <p id="remoteMeta">从视频库选择，或在手机上投屏</p>
+    </div>
+    <div class="remote-progress">
+      <input id="remoteRange" class="range" type="range" min="0" max="1000" value="0" step="1">
+      <div class="times"><span id="remotePos">0:00</span><span id="remoteDur">0:00</span></div>
+    </div>
+    <div class="remote-controls">
+      <button class="icon-btn" id="remotePrev" title="上一个"><svg><use href="#i-prev"/></svg></button>
+      <button class="icon-btn" id="remoteBack" title="后退 10 秒"><svg><use href="#i-back10"/></svg></button>
+      <button class="play-btn" id="remoteToggle" title="播放/暂停"><svg><use href="#i-play"/></svg></button>
+      <button class="icon-btn" id="remoteFwd" title="前进 10 秒"><svg><use href="#i-fwd10"/></svg></button>
+      <button class="icon-btn" id="remoteNext" title="下一个"><svg><use href="#i-next"/></svg></button>
+    </div>
+    <div class="remote-bottom">
+      <button class="icon-btn" id="remoteMute" title="静音"><svg><use href="#i-volume"/></svg></button>
+      <input id="remoteVolume" class="range volume" type="range" min="0" max="100" value="100" step="1">
+      <select id="remoteSpeed" class="speed-select" title="播放速度">
+        <option value="0.75">0.75×</option>
+        <option value="1" selected>1.0×</option>
+        <option value="1.25">1.25×</option>
+        <option value="1.5">1.5×</option>
+        <option value="2">2.0×</option>
+      </select>
+      <button class="icon-btn" id="remoteFullscreen" title="全屏 (mpv)"><svg><use href="#i-fullscreen"/></svg></button>
+    </div>
+    <div class="remote-error hidden" id="remoteError"></div>
+    <div class="queue" id="remoteQueue"></div>
+  </div>
+</div>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,6 @@
+/target
+/.cargo-home
+/.test
+*.log
+test-video/
+/.idea
