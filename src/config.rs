@@ -209,18 +209,17 @@ impl Config {
                 out.push(s);
             }
         }
-        if out.is_empty() {
-            out = default_video_dirs();
-        }
         self.library.dirs = out;
     }
 
+    /// 返回配置中的全部视频目录（包括暂时不存在/未挂载的目录）。
+    /// 扫描时会跳过不存在的目录，这样 NAS 掉线时配置不会被悄悄丢弃。
     pub fn root_paths(&self) -> Vec<PathBuf> {
         self.library
             .dirs
             .iter()
             .map(|d| expand_tilde(d))
-            .filter(|p| p.exists())
+            .filter(|p| !p.as_os_str().is_empty())
             .collect()
     }
 }

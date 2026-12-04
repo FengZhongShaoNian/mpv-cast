@@ -18,6 +18,7 @@ pub struct AppState {
     pub player: Player,
     pub thumbs: Arc<Thumbnailer>,
     pub dlna: Arc<DlnaState>,
+    pub library_admin: Arc<tokio::sync::Mutex<()>>,
     pub http: reqwest::Client,
     pub base_url: String,
     pub local_ip: String,
@@ -49,7 +50,7 @@ impl AppState {
 
         let roots = config.root_paths();
         if roots.is_empty() {
-            warn!("没有找到可用的视频目录，请编辑配置文件 library.dirs");
+            warn!("视频库还没有配置文件夹，可在网页中点击「文件夹」添加");
         }
         let library = Arc::new(Library::new(
             roots,
@@ -85,6 +86,7 @@ impl AppState {
             player,
             thumbs,
             dlna,
+            library_admin: Arc::new(tokio::sync::Mutex::new(())),
             http,
             base_url,
             local_ip,

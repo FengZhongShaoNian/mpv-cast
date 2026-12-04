@@ -35,7 +35,9 @@
   - 手机视频 App（nPlayer、VLC 等，以及部分支持 DLNA 的国内视频 App）投屏时，可以在设备列表中看到本机。
   - 支持 `AVTransport`、`RenderingControl`、`ConnectionManager` 以及 GENA 事件订阅，播放/暂停/进度/音量都能被手机端同步控制。
 - **本地视频库**
-  - 递归扫描多个目录，自动用 `ffprobe` 读取时长、分辨率、编码、字幕等元数据。
+  - 网页端管理视频库文件夹：可添加多个文件夹、随时移除，自动递归扫描并写回配置文件。
+  - 目录浏览选择器：手机/电脑都能在服务器文件系统里逐级选择文件夹，也能直接输入路径。
+  - 自动用 `ffprobe` 读取时长、分辨率、编码、字幕等元数据。
   - 用 `ffmpeg` 懒生成缩略图并缓存。
   - 支持搜索、按文件夹筛选、按名称/最近添加/时长/大小排序。
 - **HTTP 视频库 & 手机浏览器播放**
@@ -62,9 +64,9 @@
 | --- | --- |
 | ![手机端](docs/screenshots/mobile.png) | ![远程控制](docs/screenshots/remote.png) |
 
-| 手机端远程控制 |
-| --- |
-| ![手机远程控制](docs/screenshots/mobile-remote.png) |
+| 手机端远程控制 | 视频库文件夹管理 |
+| --- | --- |
+| ![手机远程控制](docs/screenshots/mobile-remote.png) | ![文件夹管理](docs/screenshots/folders.png) |
 
 | 视频详情 | 手机端详情 |
 | --- | --- |
@@ -184,11 +186,21 @@ cargo run --release --no-default-features -- --no-gui
 
 手机浏览器播放依赖系统解码能力：MP4/H.264 通常没问题；MKV/HEVC 在 iPhone 上可能黑屏，此时请使用「在电脑上播放」。
 
-### 3. 电视/手机 DLNA 媒体库浏览
+### 3. 管理视频库文件夹
+
+1. 在浏览器页面点击视频库右上角的「文件夹」按钮。
+2. 弹出的面板会列出当前所有视频库文件夹、每个文件夹的视频数量，以及文件夹是否仍然存在（NAS 掉线会标黄）。
+3. 输入服务器上的路径（支持 `~` 和相对路径），或点击「浏览…」进入服务器目录选择器，逐级浏览后点击「添加此文件夹」。
+4. 可以添加多个文件夹。添加后立即开始扫描，文件夹里的视频（包括所有子文件夹）会自动进入视频库。
+5. 点击文件夹右侧的垃圾桶只会把它从视频库移除，**不会删除磁盘上的视频文件**。
+
+这些修改会写回 `~/.config/mpvcast/config.toml` 的 `library.dirs`，重启后仍然有效。新添加的目录如果与已有目录重复或已被父目录覆盖，会给出提示；添加父目录时会自动合并已配置的子目录。
+
+### 4. 电视/手机 DLNA 媒体库浏览
 
 在支持 DLNA/UPnP 的媒体库 App 中刷新设备，选择 `……媒体库`，即可按文件夹浏览并直接播放（由对方设备拉流，电脑只提供 HTTP 文件服务）。这部分不依赖 mpv。
 
-### 4. 远程控制
+### 5. 远程控制
 
 - 底部播放条：播放/暂停、点击进度条跳转、展开。
 - 展开面板：进度拖拽、±10 秒、上一首/下一首、音量、静音、倍速（0.75×–2×）、mpv 全屏、停止。
@@ -196,7 +208,7 @@ cargo run --release --no-default-features -- --no-gui
 
 ## 配置文件
 
-路径：`~/.config/mpvcast/config.toml`。修改后重启生效。
+路径：`~/.config/mpvcast/config.toml`。视频库文件夹可以在网页里直接增删（立即生效并写回配置）；其他配置修改后重启生效。
 
 ```toml
 [server]
@@ -301,6 +313,10 @@ sudo firewall-cmd --reload
 | --- | --- | --- |
 | GET | `/` | Web UI |
 | GET | `/api/library` | 视频列表、扫描状态、DLNA 设备名、配置路径 |
+| GET | `/api/library/dirs` | 当前视频库文件夹、每个目录的视频数量、扫描状态 |
+| POST | `/api/library/dirs` | `{"path": "/data/movies"}` 添加文件夹（支持 `~`/相对路径），自动开始扫描 |
+| DELETE | `/api/library/dirs?path=...` | 移除文件夹（不会删除磁盘文件） |
+| GET | `/api/fs/dirs?path=/home/me&hidden=false` | 目录浏览（只列出子文件夹），用于网页端选择器 |
 | POST | `/api/scan` | 重新扫描视频库 |
 | GET | `/api/status` | 运行状态、播放器状态、库状态 |
 | GET | `/api/state` | 当前播放器状态（供轮询，WebSocket 更实时） |
@@ -397,6 +413,7 @@ iOS 对 MKV/HEVC 支持有限，这是浏览器能力限制。使用「在电脑
 - **不做转码**：手机浏览器直连原文件，格式兼容性取决于手机；电脑端由 mpv 解码，基本通吃。
 - **只支持 DLNA**：Miracast / AirPlay / Chromecast 是不同协议，本项目不包含。
 - **单播放器实例**：所有投屏和网页播放共用一个 mpv 与一个播放队列；新的投屏会替换当前播放。
+- 目录浏览 API 可以列出运行用户有权限读取的目录；请只在可信局域网内使用，公网部署时务必配置 `token` 和反向代理。
 - **局域网工具**：默认无加密，请只在可信网络使用；`token` 只保护控制 API，DLNA 与媒体流是开放的。
 - **无播放进度持久化**：重启后不恢复上次播放位置（可通过 mpv 的 watch-later 功能自行扩展）。
 - 未实现 DLNA 的 `X_` 扩展、转码、字幕转码、时间轴缩略图等高级能力。
@@ -447,6 +464,7 @@ cargo run --no-default-features -- --no-gui
 - SOAP：`SetAVTransportURI` + DIDL 元数据解析、`Play`/`Pause`/`Stop`/`Seek`、`GetPositionInfo`、`GetMediaInfo`、`GetTransportInfo`、音量/静音、`ContentDirectory Browse` / `Search`。
 - GENA：`SUBSCRIBE` 初始事件与 `LastChange` 状态变化推送（SEQ/SID/NT/NTS 正确）。
 - 移动端 Web UI（Playwright Chromium）：搜索、详情、投到电脑、远程暂停、50% 拖动、音量、静音、下一首、恢复播放、浏览器内 `<video>` 播放。
+- 视频库文件夹管理：网页添加/移除多个文件夹、目录浏览逐级选择、重复/覆盖检测、父目录合并、空库引导、扫描期间连续增删、配置重启后保持。
 - 访问口令、扫描新增/删除文件、无 mpv 时的错误提示。
 
 ## License

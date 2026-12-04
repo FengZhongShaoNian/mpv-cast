@@ -4,13 +4,13 @@ use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex as StdMutex, RwLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::sync::Semaphore;
 use tracing::{debug, info, warn};
 use walkdir::{DirEntry, WalkDir};
 
-const CACHE_VERSION: u32 = 4;
+const CACHE_VERSION: u32 = 5;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct MediaItem {
@@ -54,11 +54,13 @@ struct LibData {
 }
 
 pub struct Library {
-    roots: Vec<PathBuf>,
+    roots: RwLock<Vec<PathBuf>>,
     cache_file: PathBuf,
     options: ScanOptions,
     data: RwLock<LibData>,
     scanning: AtomicBool,
+    scan_running: StdMutex<bool>,
+    scan_epoch: AtomicU64,
     scan_done: AtomicUsize,
     scan_total: AtomicUsize,
     version: AtomicU64,
@@ -84,13 +86,16 @@ impl Library {
             std::fs::create_dir_all(parent)?;
         }
         std::fs::create_dir_all(&thumb_dir)?;
+        let mut roots: Vec<PathBuf> = roots.iter().map(|p| normalize_root(p)).collect();
+        roots.sort();
+        roots.dedup();
         let root_strings: Vec<String> = roots
             .iter()
             .map(|p| p.to_string_lossy().to_string())
             .collect();
         let items = load_cache(&cache_file, &root_strings).unwrap_or_default();
         let lib = Self {
-            roots,
+            roots: RwLock::new(roots),
             cache_file,
             options: ScanOptions {
                 extensions,
@@ -99,6 +104,8 @@ impl Library {
             },
             data: RwLock::new(build_data(items)),
             scanning: AtomicBool::new(false),
+            scan_running: StdMutex::new(false),
+            scan_epoch: AtomicU64::new(0),
             scan_done: AtomicUsize::new(0),
             scan_total: AtomicUsize::new(0),
             version: AtomicU64::new(1),
@@ -131,40 +138,107 @@ impl Library {
         }
     }
 
-    pub fn roots(&self) -> &[PathBuf] {
-        &self.roots
+    pub fn roots(&self) -> Vec<PathBuf> {
+        self.roots.read().unwrap().clone()
     }
 
-    /// 后台扫描；如果已经在扫描则直接返回。扫描完成后版本号 +1。
-    pub fn start_scan(self: &Arc<Self>) {
-        if self.scanning.swap(true, Ordering::SeqCst) {
-            return;
+    /// 运行期替换视频库目录（文件夹管理 API 使用）。
+    /// 会保留仍在新目录下的条目，丢弃被移除目录下的条目，并触发重新扫描。
+    pub fn set_roots(self: &Arc<Self>, new_roots: Vec<PathBuf>) {
+        let mut new_roots: Vec<PathBuf> = new_roots.iter().map(|p| normalize_root(p)).collect();
+        new_roots.sort();
+        new_roots.dedup();
+        {
+            let mut roots = self.roots.write().unwrap();
+            if *roots == new_roots {
+                return;
+            }
+            *roots = new_roots.clone();
         }
-        self.scan_done.store(0, Ordering::Relaxed);
-        self.scan_total.store(0, Ordering::Relaxed);
-        let me = self.clone();
-        tokio::spawn(async move {
-            if let Err(err) = me.scan_inner().await {
+        {
+            let mut data = self.data.write().unwrap();
+            let mut items: Vec<MediaItem> = data
+                .items
+                .drain(..)
+                .filter(|item| new_roots.iter().any(|root| item.path.starts_with(root)))
+                .collect();
+            for item in &mut items {
+                let (root, rel_dir) = locate_root(&item.path, &new_roots);
+                item.root = root;
+                item.rel_dir = rel_dir;
+            }
+            *data = build_data(items);
+        }
+        self.version.fetch_add(1, Ordering::SeqCst);
+        info!("视频库目录已更新为 {} 个文件夹", new_roots.len());
+        self.start_scan();
+    }
+
+    /// 后台扫描。新请求会合并到正在运行的扫描循环中，最后总是以最新目录为准。
+    pub fn start_scan(self: &Arc<Self>) {
+        let spawn = {
+            let mut running = self.scan_running.lock().unwrap();
+            self.scan_epoch.fetch_add(1, Ordering::SeqCst);
+            self.scan_done.store(0, Ordering::Relaxed);
+            self.scan_total.store(0, Ordering::Relaxed);
+            self.scanning.store(true, Ordering::SeqCst);
+            if *running {
+                false
+            } else {
+                *running = true;
+                true
+            }
+        };
+        if spawn {
+            let me = self.clone();
+            tokio::spawn(async move {
+                me.scan_worker().await;
+            });
+        }
+    }
+
+    async fn scan_worker(self: Arc<Self>) {
+        loop {
+            let epoch = self.scan_epoch.load(Ordering::SeqCst);
+            if let Err(err) = self.scan_inner(epoch).await {
                 warn!("扫描视频库失败: {err:#}");
             }
-            me.scanning.store(false, Ordering::SeqCst);
-            me.version.fetch_add(1, Ordering::SeqCst);
-        });
+            let done = {
+                let mut running = self.scan_running.lock().unwrap();
+                if self.scan_epoch.load(Ordering::SeqCst) == epoch {
+                    *running = false;
+                    self.scanning.store(false, Ordering::SeqCst);
+                    true
+                } else {
+                    false
+                }
+            };
+            if done {
+                break;
+            }
+        }
     }
 
-    async fn scan_inner(self: &Arc<Self>) -> Result<()> {
-        let roots = self.roots.clone();
+    async fn scan_inner(self: &Arc<Self>, epoch: u64) -> Result<()> {
+        if self.scan_epoch.load(Ordering::SeqCst) != epoch {
+            return Ok(());
+        }
+        let roots = self.roots();
         let extensions = self.options.extensions.clone();
         let follow_links = self.options.follow_links;
         if roots.is_empty() {
-            warn!("没有可用的视频目录，请在配置文件中设置 library.dirs");
+            warn!("视频库还没有配置任何文件夹");
+            self.scan_done.store(0, Ordering::Relaxed);
+            self.scan_total.store(0, Ordering::Relaxed);
             return Ok(());
         }
 
-        let files =
-            tokio::task::spawn_blocking(move || collect_files(&roots, &extensions, follow_links))
-                .await
-                .context("扫描线程异常")?;
+        let walk_roots = roots.clone();
+        let files = tokio::task::spawn_blocking(move || {
+            collect_files(&walk_roots, &extensions, follow_links)
+        })
+        .await
+        .context("扫描线程异常")?;
         info!("发现 {} 个视频文件", files.len());
         self.scan_total.store(files.len(), Ordering::Relaxed);
 
@@ -173,7 +247,6 @@ impl Library {
             .into_iter()
             .map(|i| (i.path.clone(), i))
             .collect();
-        let roots = self.roots.clone();
         let ffprobe = self.options.ffprobe.clone();
         let done = Arc::new(AtomicUsize::new(0));
         let sem = Arc::new(Semaphore::new(4));
@@ -211,13 +284,21 @@ impl Library {
                 .cmp(&b.title.to_lowercase())
                 .then_with(|| a.path.cmp(&b.path))
         });
+        // 目录在扫描期间被修改过：丢弃这次结果，worker 会用最新目录再扫一遍。
+        if self.scan_epoch.load(Ordering::SeqCst) != epoch {
+            debug!("扫描目录已变化，丢弃本轮结果");
+            return Ok(());
+        }
         let count = items.len();
         {
             let mut data = self.data.write().unwrap();
             *data = build_data(items);
         }
         self.scan_done.store(count, Ordering::Relaxed);
-        self.save_cache()?;
+        if let Err(err) = self.save_cache() {
+            warn!("写入视频库缓存失败（不影响本次运行）: {err:#}");
+        }
+        self.version.fetch_add(1, Ordering::SeqCst);
         info!("视频库扫描完成，共 {count} 个视频");
         Ok(())
     }
@@ -226,7 +307,7 @@ impl Library {
         let cache = CacheFile {
             cache_version: CACHE_VERSION,
             roots: self
-                .roots
+                .roots()
                 .iter()
                 .map(|p| p.to_string_lossy().to_string())
                 .collect(),
@@ -240,6 +321,20 @@ impl Library {
         std::fs::write(&tmp, data)?;
         std::fs::rename(&tmp, &self.cache_file)?;
         Ok(())
+    }
+}
+
+/// 将路径规范化为绝对路径；存在的路径会解析符号链接。
+pub fn normalize_root(path: &Path) -> PathBuf {
+    if let Ok(canonical) = std::fs::canonicalize(path) {
+        return canonical;
+    }
+    if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        std::env::current_dir()
+            .map(|cwd| cwd.join(path))
+            .unwrap_or_else(|_| path.to_path_buf())
     }
 }
 

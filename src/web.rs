@@ -1,10 +1,10 @@
 use crate::app::AppState;
-use crate::config::{mime_for, APP_VERSION};
-use crate::library::MediaItem;
+use crate::config::{expand_tilde, mime_for, APP_VERSION};
+use crate::library::{normalize_root, MediaItem};
 use crate::player::PlayItem;
 use axum::body::Body;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::extract::{Path, Request, State};
+use axum::extract::{Path, Query, Request, State};
 use axum::http::{header, StatusCode, Uri};
 use axum::middleware::{self, Next};
 use axum::response::{Html, IntoResponse, Json, Response};
@@ -13,6 +13,7 @@ use axum::Router;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
+use std::path::{Path as FsPath, PathBuf};
 use std::time::Duration;
 use tower::ServiceExt;
 use tower_http::services::ServeFile;
@@ -30,6 +31,11 @@ const DLNA_CONTENT_FEATURES: &str =
 pub fn router(state: AppState) -> Router {
     let api = Router::new()
         .route("/library", get(api_library))
+        .route(
+            "/library/dirs",
+            get(api_dirs).post(api_add_dir).delete(api_remove_dir),
+        )
+        .route("/fs/dirs", get(api_browse_dirs))
         .route("/scan", post(api_scan))
         .route("/status", get(api_status))
         .route("/state", get(api_state))
@@ -229,6 +235,248 @@ async fn api_scan(State(st): State<AppState>) -> Response {
     st.library.start_scan();
     let scan = st.library.scan_state();
     Json(json!({"ok": true, "scanning": scan.scanning})).into_response()
+}
+
+#[derive(serde::Serialize)]
+struct DirStatusView {
+    path: String,
+    name: String,
+    exists: bool,
+    video_count: usize,
+}
+
+fn dir_status_views(st: &AppState) -> Vec<DirStatusView> {
+    let items = st.library.items();
+    st.library
+        .roots()
+        .iter()
+        .map(|root| DirStatusView {
+            path: root.to_string_lossy().to_string(),
+            name: root
+                .file_name()
+                .map(|s| s.to_string_lossy().to_string())
+                .unwrap_or_else(|| root.to_string_lossy().to_string()),
+            exists: root.is_dir(),
+            video_count: items
+                .iter()
+                .filter(|item| item.path.starts_with(root))
+                .count(),
+        })
+        .collect()
+}
+
+fn dirs_payload(st: &AppState) -> Value {
+    let scan = st.library.scan_state();
+    let roots: Vec<String> = st
+        .library
+        .roots()
+        .iter()
+        .map(|p| p.to_string_lossy().to_string())
+        .collect();
+    json!({
+        "dirs": dir_status_views(st),
+        "roots": roots,
+        "total": st.library.count(),
+        "scanning": scan.scanning,
+        "scan_done": scan.done,
+        "scan_total": scan.total,
+        "home": dirs::home_dir().map(|p| p.to_string_lossy().to_string()),
+        "config_path": st.config_path.to_string_lossy(),
+    })
+}
+
+async fn api_dirs(State(st): State<AppState>) -> Response {
+    Json(dirs_payload(&st)).into_response()
+}
+
+#[derive(Deserialize)]
+struct AddDirBody {
+    path: String,
+}
+
+async fn api_add_dir(State(st): State<AppState>, Json(body): Json<AddDirBody>) -> Response {
+    let _guard = st.library_admin.lock().await;
+    let raw = body.path.trim();
+    if raw.is_empty() {
+        return bad_request("请输入文件夹路径");
+    }
+    let expanded = expand_tilde(raw);
+    let path = match std::fs::canonicalize(&expanded) {
+        Ok(path) => path,
+        Err(err) => return bad_request(format!("无法访问文件夹 {}：{err}", expanded.display())),
+    };
+    if !path.is_dir() {
+        return bad_request("路径不是文件夹");
+    }
+    if path == FsPath::new("/") {
+        return bad_request("请选择具体的视频文件夹，而不是文件系统根目录");
+    }
+    if std::fs::read_dir(&path).is_err() {
+        return forbidden("没有权限读取这个文件夹");
+    }
+
+    let mut dirs = st.library.roots();
+    if dirs.iter().any(|dir| dir == &path) {
+        return conflict("这个文件夹已经在视频库中了");
+    }
+    if let Some(parent) = dirs.iter().find(|dir| path.starts_with(dir)) {
+        return conflict(format!(
+            "这个文件夹已经包含在「{}」中，无需重复添加",
+            parent.display()
+        ));
+    }
+
+    let covered: Vec<PathBuf> = dirs
+        .iter()
+        .filter(|dir| dir.starts_with(&path))
+        .cloned()
+        .collect();
+    dirs.retain(|dir| !dir.starts_with(&path));
+    dirs.push(path.clone());
+    dirs.sort();
+
+    let note = if covered.is_empty() {
+        None
+    } else {
+        Some(format!("已合并 {} 个被包含的子文件夹", covered.len()))
+    };
+    apply_dirs(&st, dirs, note).await
+}
+
+#[derive(Deserialize)]
+struct DirQuery {
+    path: Option<String>,
+}
+
+async fn api_remove_dir(State(st): State<AppState>, Query(query): Query<DirQuery>) -> Response {
+    let _guard = st.library_admin.lock().await;
+    let Some(raw) = query.path.filter(|p| !p.trim().is_empty()) else {
+        return bad_request("缺少要移除的文件夹路径");
+    };
+    let expanded = expand_tilde(raw.trim());
+    let target = normalize_root(&expanded);
+    let mut dirs = st.library.roots();
+    let before = dirs.len();
+    dirs.retain(|dir| dir != &target && dir != &expanded);
+    if dirs.len() == before {
+        return not_found("这个文件夹不在视频库中");
+    }
+    apply_dirs(&st, dirs, None).await
+}
+
+async fn apply_dirs(st: &AppState, dirs: Vec<PathBuf>, note: Option<String>) -> Response {
+    let dir_strings: Vec<String> = dirs
+        .iter()
+        .map(|p| p.to_string_lossy().to_string())
+        .collect();
+    let mut config = (*st.config).clone();
+    config.library.dirs = dir_strings;
+    let save_result = config.save_to(&st.config_path);
+    st.library.set_roots(dirs);
+
+    let mut payload = dirs_payload(st);
+    if let Some(note) = note {
+        if let Some(obj) = payload.as_object_mut() {
+            obj.insert("note".to_string(), Value::String(note));
+        }
+    }
+    if let Some(obj) = payload.as_object_mut() {
+        match &save_result {
+            Ok(()) => {
+                obj.insert("persisted".to_string(), Value::Bool(true));
+            }
+            Err(err) => {
+                warn!("保存视频库配置失败: {err:#}");
+                obj.insert("persisted".to_string(), Value::Bool(false));
+                obj.insert(
+                    "warning".to_string(),
+                    Value::String(format!("配置写入失败，本次运行生效：{err:#}")),
+                );
+            }
+        }
+    }
+    Json(payload).into_response()
+}
+
+#[derive(Deserialize)]
+struct BrowseQuery {
+    path: Option<String>,
+    hidden: Option<bool>,
+}
+
+async fn api_browse_dirs(State(st): State<AppState>, Query(query): Query<BrowseQuery>) -> Response {
+    let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/"));
+    let raw = query
+        .path
+        .filter(|p| !p.trim().is_empty())
+        .unwrap_or_else(|| home.to_string_lossy().to_string());
+    let expanded = expand_tilde(raw.trim());
+    let target = match std::fs::canonicalize(&expanded) {
+        Ok(path) => path,
+        Err(err) => return bad_request(format!("无法访问 {}：{err}", expanded.display())),
+    };
+    if !target.is_dir() {
+        return bad_request("路径不是文件夹");
+    }
+    let show_hidden = query.hidden.unwrap_or(false);
+    let read_path = target.clone();
+    let result = tokio::task::spawn_blocking(move || read_subdirs(&read_path, show_hidden)).await;
+    let Ok(Ok((entries, truncated))) = result else {
+        return forbidden("没有权限读取这个文件夹");
+    };
+    let parent = target
+        .parent()
+        .filter(|p| *p != FsPath::new(""))
+        .map(|p| p.to_string_lossy().to_string());
+    let roots: Vec<String> = st
+        .library
+        .roots()
+        .iter()
+        .map(|p| p.to_string_lossy().to_string())
+        .collect();
+    let entries: Vec<Value> = entries
+        .into_iter()
+        .map(|(name, path)| {
+            json!({
+                "name": name,
+                "path": path.to_string_lossy(),
+            })
+        })
+        .collect();
+    Json(json!({
+        "current": target.to_string_lossy(),
+        "parent": parent,
+        "home": home.to_string_lossy(),
+        "entries": entries,
+        "truncated": truncated,
+        "roots": roots,
+    }))
+    .into_response()
+}
+
+fn read_subdirs(
+    dir: &FsPath,
+    show_hidden: bool,
+) -> std::io::Result<(Vec<(String, PathBuf)>, bool)> {
+    let mut entries = Vec::new();
+    for entry in std::fs::read_dir(dir)? {
+        let Ok(entry) = entry else { continue };
+        let name = entry.file_name().to_string_lossy().to_string();
+        if !show_hidden && name.starts_with('.') {
+            continue;
+        }
+        let path = entry.path();
+        let Ok(meta) = std::fs::metadata(&path) else {
+            continue;
+        };
+        if meta.is_dir() {
+            entries.push((name, path));
+        }
+    }
+    entries.sort_by_key(|(name, _)| name.to_lowercase());
+    let truncated = entries.len() > 500;
+    entries.truncate(500);
+    Ok((entries, truncated))
 }
 
 async fn api_state(State(st): State<AppState>) -> Response {
@@ -632,8 +880,24 @@ fn not_found(message: &str) -> Response {
     (StatusCode::NOT_FOUND, Json(json!({"error": message}))).into_response()
 }
 
-fn bad_request(message: &str) -> Response {
-    (StatusCode::BAD_REQUEST, Json(json!({"error": message}))).into_response()
+fn bad_request(message: impl Into<String>) -> Response {
+    (
+        StatusCode::BAD_REQUEST,
+        Json(json!({"error": message.into()})),
+    )
+        .into_response()
+}
+
+fn conflict(message: impl Into<String>) -> Response {
+    (StatusCode::CONFLICT, Json(json!({"error": message.into()}))).into_response()
+}
+
+fn forbidden(message: impl Into<String>) -> Response {
+    (
+        StatusCode::FORBIDDEN,
+        Json(json!({"error": message.into()})),
+    )
+        .into_response()
 }
 
 fn server_error(err: anyhow::Error) -> Response {

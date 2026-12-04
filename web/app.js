@@ -24,6 +24,10 @@
     folder: '',
     sort: 'name',
     detail: null,
+    dirs: null,
+    browse: null,
+    folderBusy: false,
+    folderRefreshTimer: null,
     localItem: null,
     basePos: 0,
     baseAt: 0,
@@ -200,6 +204,10 @@
       if (changedVersion && opts.reload) {
         // 库版本变化时，保持当前筛选与滚动位置，仅刷新列表。
       }
+      if (!$('#folders').classList.contains('hidden')) {
+        clearTimeout(S.folderRefreshTimer);
+        S.folderRefreshTimer = setTimeout(refreshFolders, 300);
+      }
     } catch (err) {
       if (err.status === 401) {
         toast('需要访问口令，请在网址后添加 ?token=...', 'error');
@@ -331,7 +339,7 @@
       if (S.items.length === 0) {
         showEmpty(
           '视频库还是空的',
-          '把视频放进 ~/Videos 后点击「刷新媒体库」。也可以在配置文件中添加更多视频目录。',
+          '点击「添加文件夹」选择电脑上的视频目录；文件夹里的视频会自动递归加入视频库。',
           true
         );
       } else if (list.length === 0) {
@@ -357,6 +365,7 @@
     $('h4', empty).textContent = title;
     $('#emptyText').textContent = text;
     $('#emptyScanBtn').classList.toggle('hidden', !showScan);
+    $('#emptyAddFolderBtn').classList.toggle('hidden', !showScan);
   }
 
   function renderCards() {
@@ -561,6 +570,9 @@
   function handleLibraryEvent(msg) {
     if (msg.version !== S.libVersion) {
       loadLibrary();
+      if (!$('#folders').classList.contains('hidden')) {
+        setTimeout(refreshFolders, 900);
+      }
     } else if (S.meta) {
       if (typeof msg.scanning === 'boolean' && S.meta.scanning !== msg.scanning) {
         S.meta.scanning = msg.scanning;
@@ -864,6 +876,189 @@
   /* wiring                                                              */
   /* ------------------------------------------------------------------ */
 
+  /* ------------------------------------------------------------------ */
+  /* folder management                                                   */
+  /* ------------------------------------------------------------------ */
+
+  function openFolders() {
+    openModal('folders');
+    $('#folderError').classList.add('hidden');
+    $('#dirBrowser').classList.add('hidden');
+    $('#folderPathInput').value = '';
+    refreshFolders();
+  }
+
+  async function refreshFolders() {
+    try {
+      const data = await api('/api/library/dirs');
+      S.dirs = data;
+      renderFolderList();
+    } catch (err) {
+      showFolderError(err.message || '读取文件夹配置失败');
+    }
+  }
+
+  function renderFolderList() {
+    const box = $('#folderList');
+    if (!S.dirs) {
+      box.innerHTML = '<div class="folder-empty">正在读取…</div>';
+      return;
+    }
+    $('#folderConfigPath').textContent = S.dirs.config_path || '—';
+    const dirs = S.dirs.dirs || [];
+    if (!dirs.length) {
+      box.innerHTML = '<div class="folder-empty">还没有文件夹。添加一个文件夹后，里面的视频会自动出现。</div>';
+      return;
+    }
+    box.innerHTML = dirs.map((dir) => `
+      <div class="folder-item${dir.exists ? '' : ' missing'}">
+        <span class="folder-icon"><svg><use href="#i-folder"/></svg></span>
+        <span class="folder-info">
+          <span class="folder-name" title="${esc(dir.path)}">${esc(dir.path)}</span>
+          <span class="folder-meta">${dir.exists ? esc(`${dir.video_count} 个视频`) : '文件夹不存在或未挂载'}</span>
+        </span>
+        <button class="icon-btn folder-remove" data-path="${esc(dir.path)}" title="移除文件夹" aria-label="移除文件夹">
+          <svg><use href="#i-trash"/></svg>
+        </button>
+      </div>`).join('');
+    $$('.folder-remove', box).forEach((btn) => {
+      btn.addEventListener('click', () => removeFolder(btn.dataset.path));
+    });
+  }
+
+  function showFolderError(message) {
+    const box = $('#folderError');
+    box.textContent = message || '';
+    box.classList.toggle('hidden', !message);
+  }
+
+  function pathIsCovered(path, roots) {
+    if (!path) return false;
+    return roots.some((root) => {
+      if (path === root) return true;
+      const prefix = root.endsWith('/') ? root : root + '/';
+      return path.startsWith(prefix);
+    });
+  }
+
+  function refreshDirChooseState() {
+    const roots = (S.browse && S.browse.roots) || [];
+    const current = (S.browse && S.browse.current) || '';
+    const covered = pathIsCovered(current, roots);
+    $('#dirChoose').disabled = S.folderBusy || covered;
+    $('#dirChoose').title = covered ? '当前文件夹已在视频库中（或被其父文件夹包含）' : '';
+  }
+
+  function setFolderBusy(busy) {
+    S.folderBusy = busy;
+    $('#addFolderBtn').disabled = busy;
+    $('#browseFolderBtn').disabled = busy;
+    $('#folderPathInput').disabled = busy;
+    refreshDirChooseState();
+  }
+
+  async function addFolderPath(path) {
+    if (S.folderBusy) return;
+    path = (path || '').trim();
+    if (!path) {
+      showFolderError('请输入文件夹路径');
+      return;
+    }
+    showFolderError('');
+    setFolderBusy(true);
+    try {
+      const res = await api('/api/library/dirs', {
+        method: 'POST',
+        body: JSON.stringify({ path }),
+      });
+      applyDirChange(res);
+      $('#folderPathInput').value = '';
+      $('#dirBrowser').classList.add('hidden');
+      toast(res.note || '文件夹已添加，正在扫描视频');
+      if (res.warning) toast(res.warning, 'error');
+    } catch (err) {
+      showFolderError(err.message || '添加文件夹失败');
+    } finally {
+      setFolderBusy(false);
+    }
+  }
+
+  async function removeFolder(path) {
+    if (S.folderBusy) return;
+    if (!confirm(`从视频库移除这个文件夹？\n\n${path}\n\n不会删除电脑上的视频文件。`)) return;
+    showFolderError('');
+    setFolderBusy(true);
+    try {
+      const res = await api(`/api/library/dirs?path=${encodeURIComponent(path)}`, { method: 'DELETE' });
+      applyDirChange(res);
+      toast('已移除文件夹');
+      if (res.warning) toast(res.warning, 'error');
+    } catch (err) {
+      showFolderError(err.message || '移除文件夹失败');
+    } finally {
+      setFolderBusy(false);
+    }
+  }
+
+  function applyDirChange(res) {
+    if (res && res.dirs) {
+      S.dirs = res;
+      renderFolderList();
+    }
+    loadLibrary();
+    setTimeout(async () => {
+      await loadLibrary();
+      if (S.meta && S.meta.scanning) scheduleScanPoll();
+    }, 700);
+  }
+
+  async function openDirBrowser() {
+    if (!S.dirs) await refreshFolders();
+    showFolderError('');
+    $('#dirBrowser').classList.remove('hidden');
+    setTimeout(() => {
+      const el = $('#dirBrowser');
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }, 60);
+    await browsePath((S.dirs && S.dirs.home) || '/');
+  }
+
+  async function browsePath(path) {
+    const hidden = $('#dirShowHidden').checked;
+    const list = $('#dirList');
+    list.innerHTML = '<div class="dir-empty">正在读取…</div>';
+    try {
+      const url = `/api/fs/dirs?path=${encodeURIComponent(path)}${hidden ? '&hidden=true' : ''}`;
+      const data = await api(url);
+      S.browse = data;
+      $('#dirCurrent').textContent = data.current;
+      $('#dirCurrent').title = data.current;
+      $('#dirUp').disabled = !data.parent;
+      $('#dirTruncated').classList.toggle('hidden', !data.truncated);
+      refreshDirChooseState();
+      const roots = data.roots || [];
+      const entries = data.entries || [];
+      if (!entries.length) {
+        list.innerHTML = '<div class="dir-empty">没有子文件夹</div>';
+        return;
+      }
+      list.innerHTML = entries.map((entry) => {
+        const isAdded = roots.includes(entry.path);
+        return `<button class="dir-item" data-path="${esc(entry.path)}">
+          <svg><use href="#i-folder"/></svg>
+          <span class="dir-name">${esc(entry.name)}</span>
+          ${isAdded ? '<span class="badge ok">已添加</span>' : ''}
+          <svg class="chev"><use href="#i-chevron-right"/></svg>
+        </button>`;
+      }).join('');
+      $$('.dir-item', list).forEach((btn) => {
+        btn.addEventListener('click', () => browsePath(btn.dataset.path));
+      });
+    } catch (err) {
+      list.innerHTML = `<div class="dir-empty">${esc(err.message || '无法读取文件夹')}</div>`;
+    }
+  }
+
   function bindEvents() {
     $('#searchInput').addEventListener('input', debounce((event) => {
       S.search = event.target.value;
@@ -879,6 +1074,25 @@
     });
     $('#scanBtn').addEventListener('click', triggerScan);
     $('#emptyScanBtn').addEventListener('click', triggerScan);
+    $('#foldersBtn').addEventListener('click', openFolders);
+    $('#emptyAddFolderBtn').addEventListener('click', openFolders);
+    $('#addFolderBtn').addEventListener('click', () => addFolderPath($('#folderPathInput').value));
+    $('#folderPathInput').addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        addFolderPath(event.target.value);
+      }
+    });
+    $('#browseFolderBtn').addEventListener('click', openDirBrowser);
+    $('#dirUp').addEventListener('click', () => {
+      if (S.browse && S.browse.parent) browsePath(S.browse.parent);
+    });
+    $('#dirChoose').addEventListener('click', () => {
+      if (S.browse && S.browse.current) addFolderPath(S.browse.current);
+    });
+    $('#dirShowHidden').addEventListener('change', () => {
+      if (S.browse && S.browse.current) browsePath(S.browse.current);
+    });
     $('#loadMoreBtn').addEventListener('click', () => {
       S.limit += 120;
       renderCards();

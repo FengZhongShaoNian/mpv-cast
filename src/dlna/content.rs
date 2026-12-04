@@ -42,7 +42,8 @@ pub fn browse(
     sort_criteria: &str,
 ) -> Result<BrowseResult, (u32, String)> {
     let items = st.library.items();
-    let tree = build_tree(st.library.roots(), &items);
+    let roots = st.library.roots();
+    let tree = build_tree(&roots, &items);
     let update_id = st.library.version() as u32;
     let base = &st.base_url;
 
@@ -403,7 +404,8 @@ pub fn search(
     sort_criteria: &str,
 ) -> Result<BrowseResult, (u32, String)> {
     let items = st.library.items();
-    let tree = build_tree(st.library.roots(), &items);
+    let roots = st.library.roots();
+    let tree = build_tree(&roots, &items);
     let update_id = st.library.version() as u32;
     let terms = extract_search_terms(criteria);
     let mut matched: Vec<usize> = items
