@@ -1248,6 +1248,13 @@
     };
   }
 
+  function syncViewportInset() {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const inset = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+    document.documentElement.style.setProperty('--vv-inset-bottom', `${Math.round(inset)}px`);
+  }
+
   function tick() {
     if (S.player) updateProgressUI();
     requestAnimationFrame(tick);
@@ -1256,6 +1263,12 @@
   async function init() {
     bindEvents();
     setConn(false);
+    syncViewportInset();
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', syncViewportInset);
+      window.visualViewport.addEventListener('scroll', syncViewportInset);
+    }
+    window.addEventListener('orientationchange', () => setTimeout(syncViewportInset, 250));
     connectWS();
     await loadLibrary();
     requestAnimationFrame(tick);
