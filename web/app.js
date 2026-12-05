@@ -170,6 +170,8 @@
     S.remoteOpen = true;
     $('#remote').classList.remove('hidden');
     document.body.classList.add('locked');
+    const scroll = $('#remoteScroll');
+    if (scroll) scroll.scrollTop = 0;
     syncRemote(true);
   }
 
@@ -464,7 +466,7 @@
       });
       setPlayer(res.state);
       closeModal('detail');
-      toast('已发送到电脑播放');
+      // 远程面板本身会打开，不再弹出重复提示（也避免遮挡面板头部）。
       setTimeout(openRemote, 350);
     } catch (err) {
       toast(err.message || '发送到电脑失败', 'error');

@@ -758,7 +758,10 @@ option { background: var(--surface); color: var(--text); }
 .remote-panel {
   width: min(520px, 100%);
   max-height: calc(100vh - 48px);
-  overflow: auto;
+  max-height: calc(100dvh - 48px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   border-radius: 30px;
   border: 1px solid var(--line-strong);
   background: linear-gradient(180deg, #171a21, #0e1014 70%);
@@ -766,12 +769,29 @@ option { background: var(--surface); color: var(--text); }
   padding: 14px 22px calc(22px + env(safe-area-inset-bottom, 0px));
   animation: sheetIn 0.28s cubic-bezier(0.22, 1, 0.36, 1);
 }
-.remote-head { display: flex; align-items: center; justify-content: space-between; padding: 2px 0 6px; }
+.remote-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
+  padding-right: 2px;
+  padding-bottom: 4px;
+}
+.remote-scroll::-webkit-scrollbar { width: 4px; }
+.remote-scroll::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.18); border-radius: 4px; }
+.remote-head { flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; padding: 2px 0 6px; }
 .remote-heading { font-size: 12px; color: var(--muted); font-weight: 600; letter-spacing: 0.06em; }
 .remote-visual {
   position: relative;
+  flex: 0 0 auto;
   margin: 6px 0 16px;
   aspect-ratio: 16 / 10;
+  max-height: 30vh;
   border-radius: 20px;
   overflow: hidden;
   background:
@@ -802,7 +822,7 @@ option { background: var(--surface); color: var(--text); }
   overflow-wrap: anywhere;
 }
 .remote-info p { color: var(--muted); font-size: 12.5px; margin-top: 3px; }
-.remote-progress { margin: 14px 0 4px; }
+.remote-progress { flex: 0 0 auto; margin: 14px 0 4px; }
 .times { display: flex; justify-content: space-between; margin-top: 4px; color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
 .range {
   -webkit-appearance: none;
@@ -832,14 +852,16 @@ option { background: var(--surface); color: var(--text); }
 .range.volume::-webkit-slider-runnable-track { background: linear-gradient(90deg, #fff var(--fill, 100%), rgba(255, 255, 255, 0.12) var(--fill, 100%)); height: 4px; }
 .range.volume::-webkit-slider-thumb { width: 12px; height: 12px; margin-top: -4px; }
 .remote-controls {
+  flex: 0 0 auto;
   display: flex; align-items: center; justify-content: center; gap: clamp(10px, 3vw, 24px);
-  margin: 14px 0 18px;
+  margin: 10px 0 14px;
 }
 .remote-controls .icon-btn { width: 46px; height: 46px; color: var(--muted); }
 .remote-controls .icon-btn:hover { color: var(--text); }
 .remote-controls .icon-btn svg { width: 22px; height: 22px; }
 .remote-controls .play-btn { width: 68px; height: 68px; }
 .remote-bottom {
+  flex: 0 0 auto;
   display: flex; align-items: center; gap: 10px;
   padding: 12px 0 4px;
   border-top: 1px solid var(--line);
@@ -848,7 +870,8 @@ option { background: var(--surface); color: var(--text); }
 .remote-bottom .range { flex: 1; }
 .speed-select { height: 32px; padding: 0 28px 0 10px; font-size: 11.5px; border-radius: 9px; }
 .remote-error {
-  margin-top: 12px;
+  flex: 0 0 auto;
+  margin: 8px 0 0;
   padding: 10px 13px;
   border-radius: 11px;
   border: 1px solid rgba(248, 113, 113, 0.25);
@@ -857,7 +880,7 @@ option { background: var(--surface); color: var(--text); }
   font-size: 12px;
   line-height: 1.5;
 }
-.queue { margin-top: 16px; display: flex; flex-direction: column; gap: 4px; }
+.queue { margin-top: 14px; display: flex; flex-direction: column; gap: 4px; }
 .queue-title { font-size: 11px; color: var(--muted-2); letter-spacing: 0.1em; text-transform: uppercase; margin: 0 2px 4px; }
 .queue-item {
   display: flex; align-items: center; gap: 10px;
@@ -1123,12 +1146,14 @@ body.locked .toasts { top: 24px; bottom: auto; }
   .remote-panel {
     width: 100%;
     max-height: 94vh;
+    max-height: 94dvh;
     border-radius: 28px 28px 0 0;
     border-bottom: none;
     padding: 10px 18px calc(16px + env(safe-area-inset-bottom, 0px));
     animation: sheetUp 0.28s cubic-bezier(0.22, 1, 0.36, 1);
   }
-  .remote-visual { aspect-ratio: 16 / 8.5; margin-bottom: 12px; }
+  .remote-scroll { padding-right: 0; }
+  .remote-visual { aspect-ratio: 16 / 8.5; max-height: 26vh; margin-bottom: 12px; }
   .remote-info h2 { font-size: 18px; }
   .remote-controls { gap: 8px; margin: 8px 0 12px; }
   .remote-controls .play-btn { width: 60px; height: 60px; }
@@ -1152,6 +1177,65 @@ body.locked .toasts { top: 24px; bottom: auto; }
   .grid { gap: 10px; }
   .card-title { font-size: 12px; }
   .hero-copy h2 { font-size: 26px; }
+}
+
+/* 远程面板：矮窗口/小屏优先保证进度与播放按钮可见 */
+@media (max-height: 560px) {
+  .remote { padding-top: 8px; padding-bottom: 8px; }
+  .remote-panel {
+    max-height: calc(100vh - 16px);
+    max-height: calc(100dvh - 16px);
+    padding-top: 8px;
+    padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+  }
+  .remote-visual { max-height: 20vh; margin-bottom: 8px; }
+  .remote-info { margin-bottom: 6px; }
+  .remote-info h2 { font-size: 17px; }
+  .remote-progress { margin-top: 8px; }
+  .remote-controls { margin: 6px 0 8px; }
+  .remote-bottom { padding-top: 8px; }
+  .queue { margin-top: 10px; }
+}
+@media (max-width: 360px) {
+  .remote-panel { padding-left: 14px; padding-right: 14px; }
+  .remote-controls { gap: 6px; }
+  .remote-controls .icon-btn { width: 36px; height: 36px; }
+  .remote-controls .play-btn { width: 54px; height: 54px; }
+  .remote-info h2 { font-size: 17px; }
+  .remote-bottom { gap: 7px; }
+  .speed-select { padding-left: 8px; padding-right: 22px; }
+}
+@media (max-width: 320px) {
+  .remote-controls { gap: 4px; }
+  .remote-bottom { gap: 5px; }
+  .remote-panel { padding-left: 12px; padding-right: 12px; }
+}
+@media (max-height: 430px) and (orientation: landscape) {
+  .remote-visual { display: none; }
+  .remote-scroll { min-height: 40px; }
+}
+
+/* 极矮窗口：优先保留进度、播放和音量控件 */
+@media (max-height: 380px) {
+  .remote-visual { display: none; }
+  .remote-head { padding: 0 0 2px; }
+  .remote-head .icon-btn { width: 34px; height: 34px; }
+  .remote-heading { font-size: 10px; }
+  .remote-info { margin-bottom: 4px; }
+  .remote-info h2 { font-size: 15px; line-height: 1.25; }
+  .remote-info p { font-size: 11px; margin-top: 1px; }
+  .remote-progress { margin: 4px 0 0; }
+  .remote-progress .times { display: none; }
+  .remote-controls { margin: 4px 0 6px; gap: 8px; }
+  .remote-controls .play-btn { width: 50px; height: 50px; }
+  .remote-controls .play-btn svg { width: 22px; height: 22px; }
+  .remote-controls .icon-btn { width: 34px; height: 34px; }
+  .remote-controls .icon-btn svg { width: 18px; height: 18px; }
+  .remote-bottom { padding: 6px 0 2px; gap: 8px; }
+  .remote-bottom .icon-btn { width: 30px; height: 30px; }
+  .speed-select { height: 28px; }
+  .queue { margin-top: 8px; }
+  .queue-title { display: none; }
 }
 @media (hover: none) {
   .card-cast { opacity: 1; transform: none; }

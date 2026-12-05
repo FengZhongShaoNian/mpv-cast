@@ -266,14 +266,18 @@
       <span class="remote-heading">电脑正在播放</span>
       <button class="icon-btn" id="remoteStop" title="停止"><svg><use href="#i-stop"/></svg></button>
     </div>
-    <div class="remote-visual" id="remoteVisual">
-      <img id="remoteThumb" alt="">
-      <div class="remote-placeholder"><svg><use href="#i-film"/></svg></div>
-      <span class="source-pill" id="remoteSource">—</span>
-    </div>
-    <div class="remote-info">
-      <h2 id="remoteTitle">未在播放</h2>
-      <p id="remoteMeta">从视频库选择，或在手机上投屏</p>
+    <div class="remote-scroll" id="remoteScroll">
+      <div class="remote-visual" id="remoteVisual">
+        <img id="remoteThumb" alt="">
+        <div class="remote-placeholder"><svg><use href="#i-film"/></svg></div>
+        <span class="source-pill" id="remoteSource">—</span>
+      </div>
+      <div class="remote-info">
+        <h2 id="remoteTitle">未在播放</h2>
+        <p id="remoteMeta">从视频库选择，或在手机上投屏</p>
+      </div>
+      <div class="remote-error hidden" id="remoteError"></div>
+      <div class="queue" id="remoteQueue"></div>
     </div>
     <div class="remote-progress">
       <input id="remoteRange" class="range" type="range" min="0" max="1000" value="0" step="1">
@@ -298,8 +302,6 @@
       </select>
       <button class="icon-btn" id="remoteFullscreen" title="全屏 (mpv)"><svg><use href="#i-fullscreen"/></svg></button>
     </div>
-    <div class="remote-error hidden" id="remoteError"></div>
-    <div class="queue" id="remoteQueue"></div>
   </div>
 </div>
 
