@@ -223,6 +223,11 @@
     }
   }
 
+  function folderOptionLabel(folder) {
+    if (folder.length <= 24) return folder;
+    return folder.slice(0, 14) + '…' + folder.slice(-9);
+  }
+
   function buildFolders() {
     const set = new Set();
     S.items.forEach((item) => { if (item.folder) set.add(item.folder); });
@@ -230,13 +235,14 @@
     const select = $('#folderSelect');
     const current = S.folder;
     select.innerHTML = '<option value="">全部文件夹</option>' +
-      S.folders.map((f) => `<option value="${esc(f)}">${esc(f)}</option>`).join('');
+      S.folders.map((f) => `<option value="${esc(f)}" title="${esc(f)}">${esc(folderOptionLabel(f))}</option>`).join('');
     if (S.folders.includes(current)) {
       select.value = current;
     } else {
       S.folder = '';
       select.value = '';
     }
+    select.title = select.value || '全部文件夹';
   }
 
   function updateHeader() {
@@ -423,7 +429,9 @@
   function openDetail(item) {
     S.detail = item;
     $('#detailTitle').textContent = item.title;
-    $('#detailFolder').textContent = item.folder || item.root || '视频库';
+    const detailFolder = item.folder || item.root || '视频库';
+    $('#detailFolder').textContent = detailFolder;
+    $('#detailFolder').title = detailFolder;
     $('#detailFile').textContent = item.file_name;
     const dur = $('#detailDuration');
     dur.textContent = fmtDur(item.duration);
@@ -1068,6 +1076,7 @@
     }, 120));
     $('#folderSelect').addEventListener('change', (event) => {
       S.folder = event.target.value;
+      event.target.title = S.folder || '全部文件夹';
       applyFilters();
     });
     $('#sortSelect').addEventListener('change', (event) => {
